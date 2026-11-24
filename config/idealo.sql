@@ -583,6 +583,7 @@ CREATE TABLE `usuario` (
   `correo` varchar(100) DEFAULT NULL,
   `imagen` varchar(255) DEFAULT NULL,
   `status_usuario` varchar(20) NOT NULL DEFAULT 'activo',
+  `intentos_fallidos` int(11) NOT NULL DEFAULT 0,
   `id_rol` int(11) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_spanish2_ci;
 

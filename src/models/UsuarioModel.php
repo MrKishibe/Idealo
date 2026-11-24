@@ -15,6 +15,8 @@ class UsuarioModel extends Database
 {
     use ImagenPerfilHelper;
 
+    public const MAX_INTENTOS_FALLIDOS = 5;
+
     private $conex;
 
     public $expNombreUsuario = '/^[a-zA-Z0-9_]{3,20}$/';
@@ -204,9 +206,13 @@ class UsuarioModel extends Database
         }
 
         try {
-            $sql = "UPDATE usuario
-                    SET status_usuario = :estado
-                    WHERE id_usuario = :id_usuario";
+            $sql = $estado === 'activo'
+                ? "UPDATE usuario
+                   SET status_usuario = :estado, intentos_fallidos = 0
+                   WHERE id_usuario = :id_usuario"
+                : "UPDATE usuario
+                   SET status_usuario = :estado
+                   WHERE id_usuario = :id_usuario";
             $stmt = $this->conex->prepare($sql);
             $stmt->execute([
                 ':estado'      => $estado,
@@ -529,10 +535,11 @@ class UsuarioModel extends Database
     public function obtenerPorCredencial(string $credencial): ?array
     {
         try {
-            $sql = "SELECT u.id_usuario, u.nombre_usuario, u.correo, u.contrasena, u.status_usuario, u.id_rol, r.tipo_de_usuario, r.status_roles
+            $sql = "SELECT u.id_usuario, u.nombre_usuario, u.correo, u.contrasena, u.status_usuario,
+                           u.intentos_fallidos, u.id_rol, r.tipo_de_usuario, r.status_roles
                     FROM usuario u
                     LEFT JOIN roles r ON u.id_rol = r.id_rol
-                    WHERE (u.nombre_usuario = :credencial1 OR u.correo = :credencial2) AND u.status_usuario = 'activo'
+                    WHERE u.nombre_usuario = :credencial1 OR u.correo = :credencial2
                     LIMIT 1";
             $stmt = $this->conex->prepare($sql);
             $stmt->execute([':credencial1' => $credencial, ':credencial2' => $credencial]);
@@ -541,6 +548,53 @@ class UsuarioModel extends Database
         } catch (PDOException $error) {
             error_log('Error al obtener el usuario por credencial: ' . $error->getMessage());
             return null;
+        }
+    }
+
+    /**
+     * Suma un intento fallido. Al llegar a MAX_INTENTOS_FALLIDOS inhabilita la cuenta.
+     */
+    public function registrarIntentoFallido(int $idUsuario): array
+    {
+        try {
+            $sql = "UPDATE usuario
+                    SET intentos_fallidos = intentos_fallidos + 1,
+                        status_usuario = CASE
+                            WHEN intentos_fallidos >= :maximo THEN 'inactivo'
+                            ELSE status_usuario
+                        END
+                    WHERE id_usuario = :id_usuario";
+            $stmt = $this->conex->prepare($sql);
+            $stmt->execute([
+                ':maximo'     => self::MAX_INTENTOS_FALLIDOS,
+                ':id_usuario' => $idUsuario
+            ]);
+
+            $stmt = $this->conex->prepare(
+                "SELECT intentos_fallidos, status_usuario FROM usuario WHERE id_usuario = :id_usuario"
+            );
+            $stmt->execute([':id_usuario' => $idUsuario]);
+            $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            return [
+                'intentos'  => intval($usuario['intentos_fallidos'] ?? 0),
+                'bloqueado' => strtolower(trim((string) ($usuario['status_usuario'] ?? ''))) === 'inactivo'
+            ];
+        } catch (PDOException $error) {
+            error_log('Error al registrar el intento fallido: ' . $error->getMessage());
+            return ['intentos' => 0, 'bloqueado' => false];
+        }
+    }
+
+    public function reiniciarIntentosFallidos(int $idUsuario): void
+    {
+        try {
+            $stmt = $this->conex->prepare(
+                "UPDATE usuario SET intentos_fallidos = 0 WHERE id_usuario = :id_usuario"
+            );
+            $stmt->execute([':id_usuario' => $idUsuario]);
+        } catch (PDOException $error) {
+            error_log('Error al reiniciar los intentos fallidos: ' . $error->getMessage());
         }
     }
 
@@ -559,6 +613,27 @@ class UsuarioModel extends Database
         } catch (PDOException $error) {
             error_log('Error al obtener el usuario por id: ' . $error->getMessage());
             return null;
+        }
+    }
+
+    public function esRolSuperadministrador(int $idRol): bool
+    {
+        if ($idRol <= 0) {
+            return false;
+        }
+
+        try {
+            $sql = "SELECT 1
+                    FROM roles
+                    WHERE id_rol = :id_rol
+                      AND LOWER(TRIM(tipo_de_usuario)) = 'superadministrador'
+                    LIMIT 1";
+            $stmt = $this->conex->prepare($sql);
+            $stmt->execute([':id_rol' => $idRol]);
+            return (bool)$stmt->fetchColumn();
+        } catch (PDOException $error) {
+            error_log('Error al verificar el rol de superadministrador: ' . $error->getMessage());
+            throw new Exception('No se pudo verificar el rol seleccionado. Intente nuevamente.');
         }
     }
 

@@ -12,9 +12,14 @@ require_once __DIR__ . '/../models/UsuarioModel.php';
 
 use Idealo\Models\UsuarioModel;
 
-function puedeEditarUsuarios(): bool
+function esSuperadministrador(): bool
 {
     return strtolower(trim($_SESSION['nombre_rol'] ?? '')) === 'superadministrador';
+}
+
+function puedeEditarUsuarios(): bool
+{
+    return esSuperadministrador();
 }
 
 $action = $_GET['action'] ?? 'listar';
@@ -110,15 +115,20 @@ if ($action === 'guardar') {
             throw new Exception('[Validación] Si el usuario es empleado, debes seleccionar el empleado asociado.');
         }
 
-        $fotoNueva = UsuarioModel::guardarPerfil($_FILES['foto'] ?? null);
-
         $usuarioModel = new UsuarioModel();
+        $idRol = intval($_POST['id_rol'] ?? 0);
+
+        if (!esSuperadministrador() && $usuarioModel->esRolSuperadministrador($idRol)) {
+            throw new Exception('[Validación] Solo un superadministrador puede asignar el rol de superadministrador.');
+        }
+
+        $fotoNueva = UsuarioModel::guardarPerfil($_FILES['foto'] ?? null);
 
         $resultado = $usuarioModel->guardar([
             'nombre_usuario' => trim($_POST['nombre_usuario'] ?? ''),
             'correo'         => trim($_POST['correo'] ?? ''),
             'contrasena'     => $_POST['contrasena'] ?? '',
-            'id_rol'         => intval($_POST['id_rol'] ?? 0),
+            'id_rol'         => $idRol,
         ]);
 
         $mensaje = $resultado['message'] ?? 'No se pudo registrar el usuario.';
@@ -188,6 +198,12 @@ if ($action === 'editar') {
         }
 
         $usuarioModel = new UsuarioModel();
+        $idRol = intval($_POST['id_rol'] ?? 0);
+
+        if (!esSuperadministrador() && $usuarioModel->esRolSuperadministrador($idRol)) {
+            throw new Exception('[Validación] Solo un superadministrador puede asignar el rol de superadministrador.');
+        }
+
         $fotoNueva = UsuarioModel::guardarPerfil($_FILES['foto'] ?? null);
         $imagenAnterior = $idUsuario > 0 ? $usuarioModel->obtenerImagen($idUsuario) : null;
 
@@ -196,7 +212,7 @@ if ($action === 'editar') {
             'nombre_usuario' => trim($_POST['nombre_usuario'] ?? ''),
             'correo'         => trim($_POST['correo'] ?? ''),
             'contrasena'     => $_POST['contrasena'] ?? '',
-            'id_rol'         => intval($_POST['id_rol'] ?? 0),
+            'id_rol'         => $idRol,
         ]);
 
         $mensaje = $resultado['message'] ?? 'No se pudo actualizar el usuario.';

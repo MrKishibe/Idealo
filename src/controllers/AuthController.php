@@ -48,9 +48,12 @@ class AuthController
                 $error = "Usuario/Correo y contraseña son obligatorios.";
             } else {
                 $usuario = $this->usuarioModel->obtenerPorCredencial($credencial);
+                $credencialesValidas = $usuario && password_verify($contrasena, $usuario["contrasena"]);
 
-                if ($usuario && password_verify($contrasena, $usuario["contrasena"])) {
-                    if ($usuario["status_usuario"] === "activo"
+                if ($credencialesValidas) {
+                    $this->usuarioModel->reiniciarIntentosFallidos((int) $usuario["id_usuario"]);
+
+                    if (strtolower(trim((string) ($usuario["status_usuario"] ?? ""))) === "activo"
                         && strtolower((string) ($usuario["status_roles"] ?? "")) === "activo") {
                         $_SESSION["usuario"] = $usuario["id_usuario"];
                         $_SESSION["rol"] = $usuario["id_rol"];
@@ -62,6 +65,17 @@ class AuthController
                         $error = "Tu rol está inactivo. Contacta al administrador.";
                     } else {
                         $error = "Tu cuenta está inactiva. Contacta al administrador.";
+                    }
+                } elseif ($usuario && strtolower(trim((string) ($usuario["status_usuario"] ?? ""))) === "activo") {
+                    $resultado = $this->usuarioModel->registrarIntentoFallido((int) $usuario["id_usuario"]);
+
+                    if (!empty($resultado["bloqueado"])) {
+                        $error = "Tu cuenta ha sido inhabilitada por superar los "
+                            . UsuarioModel::MAX_INTENTOS_FALLIDOS
+                            . " intentos fallidos. Contacta al administrador.";
+                    } else {
+                        $restantes = UsuarioModel::MAX_INTENTOS_FALLIDOS - (int) ($resultado["intentos"] ?? 0);
+                        $error = "Credenciales incorrectas. Te quedan {$restantes} intento(s) antes de que tu cuenta sea inhabilitada.";
                     }
                 } else {
                     $error = "Credenciales incorrectas.";

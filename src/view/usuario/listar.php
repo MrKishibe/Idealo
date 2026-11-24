@@ -324,6 +324,7 @@ $puedeEditarUsuarios = strtolower(trim($_SESSION['nombre_rol'] ?? '')) === 'supe
     </script>
     <script>
         window.PUEDE_EDITAR_USUARIOS = <?php echo $puedeEditarUsuarios ? 'true' : 'false'; ?>;
+        window.PUEDE_ASIGNAR_SUPERADMIN = <?php echo $puedeEditarUsuarios ? 'true' : 'false'; ?>;
     </script>
     <script type="module" src="assets/js/usuario.js?v=<?= filemtime(__DIR__ . '/../../../assets/js/usuario.js') ?>"></script>
 

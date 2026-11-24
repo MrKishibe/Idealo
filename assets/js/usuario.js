@@ -229,6 +229,8 @@ $(function () {
         const $selects = $('#reg_id_rol, #edit_activo_id_rol');
         if (!$selects.length) return;
 
+        const puedeAsignarSuperadmin = window.PUEDE_ASIGNAR_SUPERADMIN !== false;
+
         $.ajax({ url: URL + '&action=listarRolesAjax', dataType: 'json' })
             .done(function (respuesta) {
                 if (!respuesta || respuesta.status !== 'success') return;
@@ -244,6 +246,8 @@ $(function () {
 
                     $.each(roles, function (_, rol) {
                         const nombre = String(rol.tipo_de_usuario || '');
+                        const esSuperadmin = nombre.trim().toLowerCase() === 'superadministrador';
+                        if (esSuperadmin && !puedeAsignarSuperadmin) return;
 
                         $select.append($('<option>', {
                             value: rol.id_rol,

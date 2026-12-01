@@ -91,10 +91,25 @@ $normalizar = static function (string $texto): string {
     ]);
 };
 
+$extraerVariantesPost = static function (): array {
+    $rawJson = trim((string) ($_POST['variantes_seleccionadas'] ?? ''));
+    if ($rawJson !== '') {
+        $decodificado = json_decode($rawJson, true);
+        if (is_array($decodificado)) {
+            return $decodificado;
+        }
+    }
+    if (isset($_POST['variantes']) && is_array($_POST['variantes'])) {
+        return $_POST['variantes'];
+    }
+    return [];
+};
+
 $crearDatosPedido = static function () use (
     $textoPost,
     $enteroPost,
-    $decimalPost
+    $decimalPost,
+    $extraerVariantesPost
 ): array {
     return [
         'pedido' => [
@@ -114,7 +129,8 @@ $crearDatosPedido = static function () use (
             'costo_materiales' => $decimalPost('costo_materiales'),
             'descuento_producto' => $decimalPost('descuento_producto'),
             'metodo_servicio' => $textoPost('metodo_servicio')
-        ]
+        ],
+        'variantes' => $extraerVariantesPost()
     ];
 };
 
@@ -128,10 +144,11 @@ if (($_GET['accion'] ?? '') === 'obtener_catalogos') {
         $responderJson([
             'success' => true,
             'data' => [
-                'clientes'    => $model->obtenerClientes(),
-                'tiposPedido' => $model->obtenerTiposPedido(),
-                'productos'   => $model->obtenerProductosActivos(),
-                'servicios'   => $model->obtenerServicios()
+                'clientes'       => $model->obtenerClientes(),
+                'tiposPedido'    => $model->obtenerTiposPedido(),
+                'productos'      => $model->obtenerProductosActivos(),
+                'servicios'      => $model->obtenerServicios(),
+                'materiasPrimas' => $model->obtenerMateriasPrimasActivas()
             ]
         ]);
     } catch (Throwable $e) {
@@ -297,7 +314,6 @@ if (($_GET['accion'] ?? '') === 'generarreportepdf') {
 
         $pedidos = $model->listarPedidosParaReporte($filtros);
 
-        // Métricas para las tarjetas de resumen y contadores desglosados
         $totalPedidos = count($pedidos);
         $totalPendientes = 0;
         $totalEnProceso = 0;
@@ -319,7 +335,6 @@ if (($_GET['accion'] ?? '') === 'generarreportepdf') {
             }
         }
 
-        // Subtítulo del período seleccionado
         $periodoTexto = (!empty($filtros['fecha_inicio']) && !empty($filtros['fecha_fin']))
             ? "Detalle de transacciones: {$filtros['fecha_inicio']} al {$filtros['fecha_fin']}"
             : "Detalle general de transacciones registradas";

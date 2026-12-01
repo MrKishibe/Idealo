@@ -34,6 +34,10 @@ class AuthController
         }
 
         $error = "";
+        if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+            $error = $_SESSION["login_error"] ?? "";
+            unset($_SESSION["login_error"]);
+        }
         $success = "";
 
         if (isset($_GET["reset"]) && $_GET["reset"] === "ok") {
@@ -47,39 +51,32 @@ class AuthController
             if (empty($credencial) || empty($contrasena)) {
                 $error = "Usuario/Correo y contraseña son obligatorios.";
             } else {
-                $usuario = $this->usuarioModel->obtenerPorCredencial($credencial);
-                $credencialesValidas = $usuario && password_verify($contrasena, $usuario["contrasena"]);
+                try {
+                    $usuario = $this->usuarioModel->obtenerPorCredencial($credencial);
+                } catch (\PDOException $e) {
+                    $error = "No se pudo validar el acceso. Inténtalo nuevamente.";
+                }
 
-                if ($credencialesValidas) {
-                    $this->usuarioModel->reiniciarIntentosFallidos((int) $usuario["id_usuario"]);
-
-                    if (strtolower(trim((string) ($usuario["status_usuario"] ?? ""))) === "activo"
-                        && strtolower((string) ($usuario["status_roles"] ?? "")) === "activo") {
+                if ($error === "" && $usuario && password_verify($contrasena, $usuario["contrasena"])) {
+                    if ($usuario["status_usuario"] === "activo") {
                         $_SESSION["usuario"] = $usuario["id_usuario"];
                         $_SESSION["rol"] = $usuario["id_rol"];
                         $_SESSION["nombre_usuario"] = $usuario["nombre_usuario"];
                         $_SESSION["nombre_rol"] = $usuario["tipo_de_usuario"] ?? "";
                         header("Location: index.php?controller=auth&action=dashboard");
                         exit;
-                    } elseif (strtolower((string) ($usuario["status_roles"] ?? "")) !== "activo") {
-                        $error = "Tu rol está inactivo. Contacta al administrador.";
                     } else {
                         $error = "Tu cuenta está inactiva. Contacta al administrador.";
                     }
-                } elseif ($usuario && strtolower(trim((string) ($usuario["status_usuario"] ?? ""))) === "activo") {
-                    $resultado = $this->usuarioModel->registrarIntentoFallido((int) $usuario["id_usuario"]);
-
-                    if (!empty($resultado["bloqueado"])) {
-                        $error = "Tu cuenta ha sido inhabilitada por superar los "
-                            . UsuarioModel::MAX_INTENTOS_FALLIDOS
-                            . " intentos fallidos. Contacta al administrador.";
-                    } else {
-                        $restantes = UsuarioModel::MAX_INTENTOS_FALLIDOS - (int) ($resultado["intentos"] ?? 0);
-                        $error = "Credenciales incorrectas. Te quedan {$restantes} intento(s) antes de que tu cuenta sea inhabilitada.";
-                    }
-                } else {
+                } elseif ($error === "") {
                     $error = "Credenciales incorrectas.";
                 }
+            }
+
+            if ($error !== "") {
+                $_SESSION["login_error"] = $error;
+                header("Location: index.php?controller=auth&action=login");
+                exit;
             }
         }
 

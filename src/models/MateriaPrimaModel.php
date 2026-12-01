@@ -55,6 +55,24 @@ class MateriaPrimaModel extends Database
 
     /*
     |--------------------------------------------------------------------------
+    | Verificar duplicado en tiempo real
+    |--------------------------------------------------------------------------
+    */
+    public static function existeNombreDuplicado(string $nombre, ?int $idExcluir = null): bool
+    {
+        $nombreLimpio = trim(strip_tags($nombre));
+        if ($nombreLimpio === '' || !preg_match(self::$expNombre, $nombreLimpio)) {
+            return false;
+        }
+
+        self::$nombre_materia_prima = $nombreLimpio;
+        self::$id_materia_prima = ($idExcluir !== null && $idExcluir > 0) ? $idExcluir : null;
+
+        return self::verificarDuplicado();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Validar datos
     |--------------------------------------------------------------------------
     */
@@ -307,7 +325,7 @@ class MateriaPrimaModel extends Database
             $sql = "
                 SELECT COUNT(*)
                 FROM materia_prima
-                WHERE nombre_materia_prima = :nombre
+                WHERE LOWER(nombre_materia_prima) = LOWER(:nombre)
                 AND id_materia_prima != :id
             ";
 
@@ -329,7 +347,7 @@ class MateriaPrimaModel extends Database
             $sql = "
                 SELECT COUNT(*)
                 FROM materia_prima
-                WHERE nombre_materia_prima = :nombre
+                WHERE LOWER(nombre_materia_prima) = LOWER(:nombre)
             ";
 
             $consulta = $db->prepare($sql);

@@ -5,24 +5,168 @@ import { soloLetrasTeclado, soloNumerosTeclado, validarCampoNombrePatron } from 
 import { successAlert, errorAlert, confirmDeleteAlert } from './helpers/alerts.js';
 import { abrirReporteEnPestana } from './helpers/report-viewer.js';
 
-$(document).ready(function () {
+$(function () {
     let tablaDataTable = null;
     let verEliminados = false;
+    let bloqueandoValidacion = false;
+    let guardandoSolicitud = false;
+    let tokenVerificacion = 0;
 
     const urlModulo = 'index.php?controller=materiaPrima&action=listar';
+    const MENSAJE_DUPLICADO = 'La materia prima ya se encuentra registrada.';
 
-    console.log('JS Materia Prima cargado');
+    const estadoDuplicados = new Map();
+    const timersDebounce = new Map();
 
     function escaparHTML(texto) {
         return $('<div>').text(texto ?? '').html();
     }
 
+    function obtenerClaveCampo($input) {
+        return $input.attr('id') || $input.attr('name') || '';
+    }
+
+    function obtenerFeedbackCampo($input) {
+        const idCampo = obtenerClaveCampo($input);
+        const selector = idCampo ? `.campo-feedback[data-campo="${idCampo}"]` : null;
+        let $feedback = selector ? $(selector) : $input.next('.campo-feedback');
+
+        if ($feedback.length > 1) {
+            $feedback.slice(1).remove();
+            $feedback = $feedback.first();
+        }
+
+        if (!$feedback.length) {
+            $feedback = $(
+                `<div class="campo-feedback invalid-feedback small mt-1"${idCampo ? ` data-campo="${idCampo}"` : ''} style="display:none;"></div>`
+            );
+            $input.after($feedback);
+        } else if (!$feedback.prev().is($input)) {
+            $input.after($feedback);
+        }
+
+        $input.nextAll('.invalid-feedback, .valid-feedback, .feedback-validacion, .feedback-validación').not($feedback).remove();
+        return $feedback;
+    }
+
+    function marcarErrorCampo($input, mensaje) {
+        if (!$input || !$input.length) return false;
+        const $el = $input.first();
+        const $feedback = obtenerFeedbackCampo($el);
+
+        $el.removeClass('is-valid').addClass('is-invalid');
+        $feedback
+            .removeClass('valid-feedback text-success text-muted')
+            .addClass('invalid-feedback text-danger d-block')
+            .css({
+                color: '#dc3545',
+                display: 'block'
+            })
+            .text(mensaje);
+
+        return false;
+    }
+
+    function marcarValidoCampo($input, mensaje = '') {
+        if (!$input || !$input.length) return true;
+        const $el = $input.first();
+        const $feedback = obtenerFeedbackCampo($el);
+
+        $el.removeClass('is-invalid').addClass('is-valid');
+
+        if (mensaje) {
+            $feedback
+                .removeClass('invalid-feedback text-danger text-muted')
+                .addClass('valid-feedback text-success d-block')
+                .css({
+                    color: '#198754',
+                    display: 'block'
+                })
+                .text(mensaje);
+        } else {
+            $feedback
+                .removeClass('invalid-feedback valid-feedback text-danger text-success text-muted d-block')
+                .css({
+                    color: '',
+                    display: 'none'
+                })
+                .text('');
+        }
+
+        return true;
+    }
+
+    function marcarVerificandoCampo($input, mensaje = 'Verificando disponibilidad...') {
+        if (!$input || !$input.length) return true;
+        const $el = $input.first();
+        const $feedback = obtenerFeedbackCampo($el);
+
+        $el.removeClass('is-invalid is-valid');
+        $feedback
+            .removeClass('invalid-feedback valid-feedback text-danger text-success')
+            .addClass('text-muted small d-block')
+            .css({
+                color: '#6c757d',
+                display: 'block'
+            })
+            .text(mensaje);
+
+        return true;
+    }
+
+    function limpiarEstadoCampo($input) {
+        if (!$input || !$input.length) return;
+        $input.each(function () {
+            const $el = $(this);
+            const idCampo = obtenerClaveCampo($el);
+            $el.removeClass('is-invalid is-valid');
+
+            if (idCampo) {
+                if (timersDebounce.has(idCampo)) {
+                    clearTimeout(timersDebounce.get(idCampo));
+                    timersDebounce.delete(idCampo);
+                }
+                estadoDuplicados.delete(idCampo);
+
+                const $matches = $(`.campo-feedback[data-campo="${idCampo}"]`);
+                if ($matches.length > 1) {
+                    $matches.slice(1).remove();
+                }
+                $matches.first()
+                    .removeClass('invalid-feedback valid-feedback text-danger text-success text-muted d-block')
+                    .css({
+                        color: '',
+                        display: 'none'
+                    })
+                    .text('');
+            }
+            $el.nextAll('.campo-feedback, .invalid-feedback, .valid-feedback, .feedback-validacion, .feedback-validación').remove();
+        });
+    }
+
     function limpiarFormularioModal(formSelector) {
         if (!formSelector || !$(formSelector).length) return;
+        tokenVerificacion++;
         const $form = $(formSelector);
-        $form[0].reset();
-        $form.find('.is-valid, .is-invalid').removeClass('is-valid is-invalid');
-        $form.find('.invalid-feedback, .valid-feedback, .feedback-validacion, .feedback-validación').remove();
+        $form.trigger('reset');
+        $form.find('input, select, textarea').each(function () {
+            limpiarEstadoCampo($(this));
+        });
+    }
+
+    function obtenerInstanciaModal(selectorModal) {
+        const $modal = $(selectorModal);
+        if (!$modal.length) return null;
+        return bootstrap.Modal.getOrCreateInstance($modal.get(0));
+    }
+
+    function ocultarModal(selectorModal) {
+        const $modal = $(selectorModal);
+        if (!$modal.length) return;
+        const instancia = bootstrap.Modal.getInstance($modal.get(0));
+        if (instancia) {
+            instancia.hide();
+        }
     }
 
     // ==========================================
@@ -54,6 +198,308 @@ $(document).ready(function () {
     }
 
     // ==========================================
+    // VALIDACIONES EN TIEMPO REAL Y DUPLICADOS
+    // ==========================================
+    function esFormatoNombreMateriaValido(valor) {
+        if (!valor || valor.length < 3 || valor.length > 100) {
+            return false;
+        }
+        return /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\-\(\)\.\/]{3,100}$/.test(valor);
+    }
+
+    function obtenerIdExcluirPorInput($input) {
+        if ($input.is('#edit_activo_nombre')) {
+            const id = parseInt($('#edit_activo_id').val() || '0', 10);
+            return Number.isFinite(id) && id > 0 ? id : 0;
+        }
+        if ($input.is('#edit_inactivo_nombre')) {
+            const id = parseInt($('#edit_inactivo_id').val() || '0', 10);
+            return Number.isFinite(id) && id > 0 ? id : 0;
+        }
+        return 0;
+    }
+
+    function consultarDuplicadoAjax(nombre, idExcluir = 0) {
+        const params = { ajax: 'verificar_duplicado', nombre };
+        if (idExcluir > 0) {
+            params.id_accion = idExcluir;
+        }
+
+        return $.ajax({
+            url: urlModulo,
+            type: 'GET',
+            data: params,
+            dataType: 'json'
+        });
+    }
+
+    function programarVerificacionDuplicado($input) {
+        const $el = $input.first();
+        const clave = obtenerClaveCampo($el);
+        if (!clave) return;
+
+        if (timersDebounce.has(clave)) {
+            clearTimeout(timersDebounce.get(clave));
+        }
+
+        const valor = String($el.val() || '').trim();
+        if (!esFormatoNombreMateriaValido(valor)) {
+            estadoDuplicados.set(clave, { valor, duplicado: false, verificado: true });
+            return;
+        }
+
+        const idExcluir = obtenerIdExcluirPorInput($el);
+        const miToken = ++tokenVerificacion;
+
+        estadoDuplicados.set(clave, { valor, duplicado: false, verificado: false });
+        marcarVerificandoCampo($el, 'Verificando disponibilidad...');
+
+        const timerId = setTimeout(async function () {
+            if (bloqueandoValidacion) return;
+
+            const valorActual = String($el.val() || '').trim();
+            if (valorActual !== valor) return;
+
+            try {
+                const resp = await consultarDuplicadoAjax(valorActual, idExcluir);
+                if (bloqueandoValidacion || miToken !== tokenVerificacion) return;
+
+                const valorEnMomento = String($el.val() || '').trim();
+                if (valorEnMomento !== valorActual) return;
+
+                if (!valorEnMomento) {
+                    marcarErrorCampo($el, 'El nombre de la materia prima es obligatorio.');
+                    return;
+                }
+
+                if (!esFormatoNombreMateriaValido(valorEnMomento)) {
+                    marcarErrorCampo($el, 'Solo se permiten letras, números, espacios y los caracteres - ( ) . /.');
+                    return;
+                }
+
+                const esDuplicado = Boolean(resp && resp.success && resp.duplicado);
+                estadoDuplicados.set(clave, {
+                    valor: valorActual,
+                    duplicado: esDuplicado,
+                    verificado: true
+                });
+
+                if (esDuplicado) {
+                    marcarErrorCampo($el, resp.message || MENSAJE_DUPLICADO);
+                } else {
+                    marcarValidoCampo($el, 'Nombre disponible');
+                }
+            } catch (err) {
+                if (miToken === tokenVerificacion && String($el.val() || '').trim() === valor) {
+                    estadoDuplicados.set(clave, { valor, duplicado: false, verificado: true });
+                    marcarValidoCampo($el);
+                }
+            }
+        }, 350);
+
+        timersDebounce.set(clave, timerId);
+    }
+
+    function validarNombreMateria($input, verificarServidor = true) {
+        if (!$input || !$input.length) return false;
+        const $el = $input.first();
+        const clave = obtenerClaveCampo($el);
+        const valor = String($el.val() || '').trim();
+
+        if (!valor) {
+            if (clave && timersDebounce.has(clave)) {
+                clearTimeout(timersDebounce.get(clave));
+                timersDebounce.delete(clave);
+            }
+            if (clave) estadoDuplicados.delete(clave);
+            return marcarErrorCampo($el, 'El nombre de la materia prima es obligatorio.');
+        }
+        if (valor.length < 3) {
+            if (clave && timersDebounce.has(clave)) {
+                clearTimeout(timersDebounce.get(clave));
+                timersDebounce.delete(clave);
+            }
+            return marcarErrorCampo($el, `Faltan caracteres: mínimo 3 (actual: ${valor.length}).`);
+        }
+        if (valor.length > 100) {
+            if (clave && timersDebounce.has(clave)) {
+                clearTimeout(timersDebounce.get(clave));
+                timersDebounce.delete(clave);
+            }
+            return marcarErrorCampo($el, 'Máximo 100 caracteres permitidos.');
+        }
+
+        const esValidoHelper = typeof validarCampoNombrePatron === 'function'
+            ? validarCampoNombrePatron($el, 'nombre', 'El nombre debe tener entre 3 y 100 caracteres.')
+            : /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\-\(\)\.\/]{3,100}$/.test(valor);
+
+        if (!esValidoHelper || !esFormatoNombreMateriaValido(valor)) {
+            if (clave && timersDebounce.has(clave)) {
+                clearTimeout(timersDebounce.get(clave));
+                timersDebounce.delete(clave);
+            }
+            return marcarErrorCampo($el, 'Solo se permiten letras, números, espacios y los caracteres - ( ) . /. ');
+        }
+
+        const cached = clave ? estadoDuplicados.get(clave) : null;
+        if (cached && cached.valor === valor && cached.verificado) {
+            if (cached.duplicado) {
+                return marcarErrorCampo($el, MENSAJE_DUPLICADO);
+            }
+            return marcarValidoCampo($el, 'Nombre disponible');
+        }
+
+        marcarValidoCampo($el);
+        if (verificarServidor) {
+            programarVerificacionDuplicado($el);
+        }
+        return true;
+    }
+
+    async function validarNombreAntesDeEnviar($input) {
+        if (!validarNombreMateria($input, false)) {
+            return false;
+        }
+
+        const $el = $input.first();
+        const clave = obtenerClaveCampo($el);
+        const valor = String($el.val() || '').trim();
+        const idExcluir = obtenerIdExcluirPorInput($el);
+
+        if (clave && timersDebounce.has(clave)) {
+            clearTimeout(timersDebounce.get(clave));
+            timersDebounce.delete(clave);
+        }
+
+        const miToken = ++tokenVerificacion;
+        marcarVerificandoCampo($el, 'Verificando duplicados...');
+
+        try {
+            const resp = await consultarDuplicadoAjax(valor, idExcluir);
+            if (miToken !== tokenVerificacion) return false;
+
+            const esDuplicado = Boolean(resp && resp.success && resp.duplicado);
+            if (clave) {
+                estadoDuplicados.set(clave, { valor, duplicado: esDuplicado, verificado: true });
+            }
+
+            if (esDuplicado) {
+                return marcarErrorCampo($el, resp.message || MENSAJE_DUPLICADO);
+            }
+
+            return marcarValidoCampo($el, 'Nombre disponible');
+        } catch (err) {
+            return marcarValidoCampo($el);
+        }
+    }
+
+    function validarSelectRequerido($select, mensajeError) {
+        const valor = String($select.val() || '').trim();
+        if (!valor) {
+            return marcarErrorCampo($select, mensajeError);
+        }
+        return marcarValidoCampo($select);
+    }
+
+    function validarCostoUnitario($input) {
+        const raw = String($input.val() || '').trim();
+        if (!raw) {
+            return marcarErrorCampo($input, 'El costo unitario es obligatorio.');
+        }
+
+        const numero = Number(raw);
+        if (!Number.isFinite(numero) || numero < 0) {
+            return marcarErrorCampo($input, 'El costo debe ser un número mayor o igual a 0.');
+        }
+
+        return marcarValidoCampo($input);
+    }
+
+    function validarStockEntero($input, mensajeError) {
+        const valor = String($input.val() || '').trim();
+        if (!valor || !/^\d+$/.test(valor)) {
+            return marcarErrorCampo($input, mensajeError);
+        }
+        return marcarValidoCampo($input, 'Campo válido');
+    }
+
+    const formulariosConfig = {
+        registro: {
+            form: '#formMateriaPrima',
+            nombre: '#nombre_materia_prima',
+            tipo: '#id_tipo_materia_prima',
+            costo: '#costo_unitario',
+            stockActual: '#stock_actual',
+            stockMinimo: '#stock_minimo',
+            unidad: '#unidad_de_medida'
+        },
+        editarActivo: {
+            form: '#formEditarActivo',
+            nombre: '#edit_activo_nombre',
+            tipo: '#edit_activo_id_tipo',
+            costo: '#edit_activo_costo',
+            stockActual: '#edit_activo_stock_actual',
+            stockMinimo: '#edit_activo_stock_minimo',
+            unidad: '#edit_activo_unidad'
+        },
+        editarInactivo: {
+            form: '#formEditarInactivo',
+            nombre: '#edit_inactivo_nombre',
+            tipo: '#edit_inactivo_id_tipo',
+            costo: '#edit_inactivo_costo',
+            stockActual: '#edit_inactivo_stock_actual',
+            stockMinimo: '#edit_inactivo_stock_minimo',
+            unidad: '#edit_inactivo_unidad'
+        }
+    };
+
+    function validarCamposSincronos(config) {
+        const vTipo = validarSelectRequerido($(config.tipo), 'Seleccione un tipo de materia prima.');
+        const vCosto = validarCostoUnitario($(config.costo));
+        const vStockAct = validarStockEntero($(config.stockActual), 'El stock actual debe ser un número entero mayor o igual a 0.');
+        const vStockMin = validarStockEntero($(config.stockMinimo), 'El stock mínimo debe ser un número entero mayor o igual a 0.');
+        const vUnidad = validarSelectRequerido($(config.unidad), 'Seleccione una unidad de medida.');
+
+        return vTipo && vCosto && vStockAct && vStockMin && vUnidad;
+    }
+
+    function vincularValidacionTiempoReal(config) {
+        $(config.nombre).on('input change blur', function () {
+            if (bloqueandoValidacion) return;
+            validarNombreMateria($(this), true);
+        });
+
+        $(config.tipo).on('change blur', function () {
+            if (bloqueandoValidacion) return;
+            validarSelectRequerido($(this), 'Seleccione un tipo de materia prima.');
+        });
+
+        $(config.costo).on('input blur', function () {
+            if (bloqueandoValidacion) return;
+            validarCostoUnitario($(this));
+        });
+
+        $(config.stockActual).on('input blur', function () {
+            if (bloqueandoValidacion) return;
+            validarStockEntero($(this), 'El stock actual debe ser un número entero mayor o igual a 0.');
+        });
+
+        $(config.stockMinimo).on('input blur', function () {
+            if (bloqueandoValidacion) return;
+            validarStockEntero($(this), 'El stock mínimo debe ser un número entero mayor o igual a 0.');
+        });
+
+        $(config.unidad).on('change blur', function () {
+            if (bloqueandoValidacion) return;
+            validarSelectRequerido($(this), 'Seleccione una unidad de medida.');
+        });
+    }
+
+    vincularValidacionTiempoReal(formulariosConfig.registro);
+    vincularValidacionTiempoReal(formulariosConfig.editarActivo);
+    vincularValidacionTiempoReal(formulariosConfig.editarInactivo);
+
+    // ==========================================
     // INICIALIZACIÓN DEL DATATABLE CON ORDEN
     // ==========================================
     function inicializarDataTable() {
@@ -77,7 +523,7 @@ $(document).ready(function () {
             ajax: {
                 url: `${urlModulo}&ajax=listar`,
                 method: 'GET',
-                data: { 'Consultar': 'yes' },
+                data: { Consultar: 'yes' },
                 dataSrc: function (json) {
                     let materiasPrimas = [];
                     if (json && Array.isArray(json.materias_primas)) {
@@ -150,31 +596,31 @@ $(document).ready(function () {
 
                         if (estado === 'Activo') {
                             acciones = `
-                                <button type="button" class="btn btn-sm btn-outline-primary btnEditarActivo me-1" 
-                                    data-id="${id}" 
-                                    data-nombre="${nombre}" 
-                                    data-id-tipo="${tipo}" 
-                                    data-costo="${costo}" 
-                                    data-stock-actual="${stockActual}" 
-                                    data-stock-minimo="${stockMinimo}" 
+                                <button type="button" class="btn btn-sm btn-outline-primary btnEditarActivo me-1"
+                                    data-id="${id}"
+                                    data-nombre="${nombre}"
+                                    data-id-tipo="${tipo}"
+                                    data-costo="${costo}"
+                                    data-stock-actual="${stockActual}"
+                                    data-stock-minimo="${stockMinimo}"
                                     data-unidad="${unidad}">
                                     <i class="bi bi-pencil-square"></i>
                                 </button>
-                                <button type="button" class="btn btn-sm btn-outline-danger btnCambiarEstado" 
-                                    data-id="${id}" 
+                                <button type="button" class="btn btn-sm btn-outline-danger btnCambiarEstado"
+                                    data-id="${id}"
                                     data-nombre="${nombre}">
                                     <i class="bi bi-trash3-fill"></i>
                                 </button>
                             `;
                         } else {
                             acciones = `
-                                <button type="button" class="btn btn-sm btn-outline-warning btnEditarInactivo" 
-                                    data-id="${id}" 
-                                    data-nombre="${nombre}" 
-                                    data-id-tipo="${tipo}" 
-                                    data-costo="${costo}" 
-                                    data-stock-actual="${stockActual}" 
-                                    data-stock-minimo="${stockMinimo}" 
+                                <button type="button" class="btn btn-sm btn-outline-warning btnEditarInactivo"
+                                    data-id="${id}"
+                                    data-nombre="${nombre}"
+                                    data-id-tipo="${tipo}"
+                                    data-costo="${costo}"
+                                    data-stock-actual="${stockActual}"
+                                    data-stock-minimo="${stockMinimo}"
                                     data-unidad="${unidad}"
                                     data-estado="${estado}">
                                     <i class="bi bi-pencil-square"></i>
@@ -213,6 +659,7 @@ $(document).ready(function () {
     });
 
     $('#modalRegistrarMateriaPrima').on('show.bs.modal', async function () {
+        bloqueandoValidacion = false;
         limpiarFormularioModal('#formMateriaPrima');
         if ($('#id_tipo_materia_prima option').length <= 1) {
             await llenarSelectTipos();
@@ -254,109 +701,95 @@ $(document).ready(function () {
     });
 
     $(document).on('input paste', selectoresStockEntero, function () {
-        const valLimpio = $(this).val().replace(/[^0-9]/g, '');
+        const valLimpio = String($(this).val() || '').replace(/[^0-9]/g, '');
         if ($(this).val() !== valLimpio) {
             $(this).val(valLimpio);
         }
     });
 
-    // Validador dedicado para Stock Entero sin duplicar mensajes en pantalla
-    function validarStockEntero($input, mensajeError) {
-        const valor = $input.val().trim();
-        $input.siblings('.invalid-feedback, .valid-feedback, .feedback-validacion').remove();
-
-        if (!/^\d+$/.test(valor)) {
-            $input.removeClass('is-valid').addClass('is-invalid');
-            $('<div class="invalid-feedback d-block"></div>').text(mensajeError).insertAfter($input);
-            return false;
-        }
-
-        $input.removeClass('is-invalid').addClass('is-valid');
-        $('<div class="valid-feedback d-block">Campo válido</div>').insertAfter($input);
-        return true;
-    }
-
     // Limpieza explícita al hacer clic en cancelar o cerrar
     $(document).on('click', '.btn-cancelar-modal, button:contains("Cancelar")', function () {
+        bloqueandoValidacion = true;
         const $modal = $(this).closest('.modal');
         const formId = $modal.find('form').attr('id');
         if (formId) {
             limpiarFormularioModal('#' + formId);
         }
+        bloqueandoValidacion = false;
     });
 
     // ==========================================
     // 2. AJAX PARA REGISTRAR (POST)
     // ==========================================
-    $('#btnEnvio').on('click', async function (e) {
-        e.preventDefault();
-        const inputNombre = $('#nombre_materia_prima');
-        const selectTipo = $('#id_tipo_materia_prima');
-        const inputCosto = $('#costo_unitario');
-        const inputStockActual = $('#stock_actual');
-        const inputStockMinimo = $('#stock_minimo');
-        const selectUnidad = $('#unidad_de_medida');
+    async function ejecutarRegistro() {
+        if (guardandoSolicitud) return;
 
-        // Limpiar feedbacks estáticos previos antes de validar
-        $('#formMateriaPrima').find('.invalid-feedback, .valid-feedback').remove();
+        const cfg = formulariosConfig.registro;
+        const inputNombre = $(cfg.nombre);
+        const selectTipo = $(cfg.tipo);
+        const inputCosto = $(cfg.costo);
+        const inputStockActual = $(cfg.stockActual);
+        const inputStockMinimo = $(cfg.stockMinimo);
+        const selectUnidad = $(cfg.unidad);
 
-        const vNom = validarCampoNombrePatron(inputNombre, 'nombre', 'El nombre debe tener entre 3 y 100 caracteres.');
+        const vNombre = await validarNombreAntesDeEnviar(inputNombre);
+        const vResto = validarCamposSincronos(cfg);
 
-        let vTipo = true;
-        if (selectTipo.val() === '') {
-            selectTipo.removeClass('is-valid').addClass('is-invalid');
-            $('<div class="invalid-feedback d-block">Seleccione un tipo de materia prima.</div>').insertAfter(selectTipo);
-            vTipo = false;
-        } else {
-            selectTipo.removeClass('is-invalid').addClass('is-valid');
-        }
-
-        const vCosto = validarCampoNombrePatron(inputCosto, 'numeroNoNegativo', 'El costo debe ser mayor o igual a 0.');
-        const vStockAct = validarStockEntero(inputStockActual, 'El stock actual debe ser un número entero mayor o igual a 0.');
-        const vStockMin = validarStockEntero(inputStockMinimo, 'El stock mínimo debe ser un número entero mayor o igual a 0.');
-
-        let vUnidad = true;
-        if (selectUnidad.val() === '') {
-            selectUnidad.removeClass('is-valid').addClass('is-invalid');
-            $('<div class="invalid-feedback d-block">Seleccione una unidad de medida.</div>').insertAfter(selectUnidad);
-            vUnidad = false;
-        } else {
-            selectUnidad.removeClass('is-invalid').addClass('is-valid');
-        }
-
-        if (!vNom || !vTipo || !vCosto || !vStockAct || !vStockMin || !vUnidad) {
+        if (!vNombre || !vResto) {
+            await errorAlert('Campos Inválidos', 'Por favor revise los campos marcados en rojo.');
             return;
         }
+
+        guardandoSolicitud = true;
+        bloqueandoValidacion = true;
 
         try {
             const respuesta = await $.ajax({
                 url: urlModulo,
                 type: 'POST',
                 data: {
-                    nombre: inputNombre.val().trim(),
+                    nombre: String(inputNombre.val() || '').trim(),
                     id_tipo_materia_prima: selectTipo.val(),
-                    costo_unitario: inputCosto.val().trim(),
-                    stock_actual: parseInt(inputStockActual.val().trim(), 10),
-                    stock_minimo: parseInt(inputStockMinimo.val().trim(), 10),
+                    costo_unitario: String(inputCosto.val() || '').trim(),
+                    stock_actual: parseInt(String(inputStockActual.val() || '').trim(), 10),
+                    stock_minimo: parseInt(String(inputStockMinimo.val() || '').trim(), 10),
                     unidad_de_medida: selectUnidad.val()
                 },
                 dataType: 'json'
             });
 
             if (respuesta.success) {
-                await successAlert('Completado', respuesta.message);
-                limpiarFormularioModal('#formMateriaPrima');
-                bootstrap.Modal.getInstance(document.getElementById('modalRegistrarMateriaPrima')).hide();
+                limpiarFormularioModal(cfg.form);
+                ocultarModal('#modalRegistrarMateriaPrima');
                 recargarTabla();
+                await successAlert('Completado', respuesta.message);
             } else {
-                await errorAlert('Error', respuesta.message);
+                const msg = String(respuesta.message || '');
+                if (msg.toLowerCase().includes('nombre') || msg.toLowerCase().includes('registrada')) {
+                    const clave = obtenerClaveCampo(inputNombre);
+                    const valor = String(inputNombre.val() || '').trim();
+                    if (clave && msg.toLowerCase().includes('registrada')) {
+                        estadoDuplicados.set(clave, { valor, duplicado: true, verificado: true });
+                    }
+                    marcarErrorCampo(inputNombre, msg);
+                }
+                await errorAlert('Error', msg);
             }
         } catch (error) {
             await errorAlert('Error', 'Error de comunicación con el servidor.');
+        } finally {
+            bloqueandoValidacion = false;
+            guardandoSolicitud = false;
         }
+    }
+
+    $('#btnEnvio').on('click', async function (e) {
+        e.preventDefault();
+        await ejecutarRegistro();
     });
 
     $('body').on('click', '.btnEditarActivo', async function () {
+        bloqueandoValidacion = false;
         limpiarFormularioModal('#formEditarActivo');
         $('#edit_activo_id').val($(this).data('id'));
         $('#edit_activo_nombre').val($(this).data('nombre'));
@@ -367,10 +800,11 @@ $(document).ready(function () {
 
         await llenarSelectTipos();
         $('#edit_activo_id_tipo').val($(this).data('id-tipo'));
-        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditarActivo')).show();
+        obtenerInstanciaModal('#modalEditarActivo')?.show();
     });
 
     $('body').on('click', '.btnEditarInactivo', async function () {
+        bloqueandoValidacion = false;
         limpiarFormularioModal('#formEditarInactivo');
         $('#edit_inactivo_id').val($(this).data('id'));
         $('#edit_inactivo_nombre').val($(this).data('nombre'));
@@ -382,42 +816,32 @@ $(document).ready(function () {
 
         await llenarSelectTipos();
         $('#edit_inactivo_id_tipo').val($(this).data('id-tipo'));
-        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditarInactivo')).show();
+        obtenerInstanciaModal('#modalEditarInactivo')?.show();
     });
 
     // ==========================================
     // 3. AJAX PARA EDITAR (POST)
     // ==========================================
-    async function enviarEdicion(id, inputNombre, selectTipo, inputCosto, inputStockActual, inputStockMinimo, selectUnidad, estadoModal, selectorModalForm, selectorModalId) {
-        $(selectorModalForm).find('.invalid-feedback, .valid-feedback').remove();
+    async function enviarEdicion(id, cfg, estadoModal, selectorModal) {
+        if (guardandoSolicitud) return;
 
-        const vNom = validarCampoNombrePatron(inputNombre, 'nombre', 'El nombre debe tener entre 3 y 100 caracteres.');
+        const inputNombre = $(cfg.nombre);
+        const selectTipo = $(cfg.tipo);
+        const inputCosto = $(cfg.costo);
+        const inputStockActual = $(cfg.stockActual);
+        const inputStockMinimo = $(cfg.stockMinimo);
+        const selectUnidad = $(cfg.unidad);
 
-        let vTipo = true;
-        if (selectTipo.val() === '') {
-            selectTipo.removeClass('is-valid').addClass('is-invalid');
-            $('<div class="invalid-feedback d-block">Seleccione un tipo.</div>').insertAfter(selectTipo);
-            vTipo = false;
-        } else {
-            selectTipo.removeClass('is-invalid').addClass('is-valid');
-        }
+        const vNombre = await validarNombreAntesDeEnviar(inputNombre);
+        const vResto = validarCamposSincronos(cfg);
 
-        const vCosto = validarCampoNombrePatron(inputCosto, 'numeroNoNegativo', 'Costo inválido.');
-        const vStockAct = validarStockEntero(inputStockActual, 'El stock actual debe ser un número entero mayor o igual a 0.');
-        const vStockMin = validarStockEntero(inputStockMinimo, 'El stock mínimo debe ser un número entero mayor o igual a 0.');
-
-        let vUnidad = true;
-        if (selectUnidad.val() === '') {
-            selectUnidad.removeClass('is-valid').addClass('is-invalid');
-            $('<div class="invalid-feedback d-block">Seleccione una unidad.</div>').insertAfter(selectUnidad);
-            vUnidad = false;
-        } else {
-            selectUnidad.removeClass('is-invalid').addClass('is-valid');
-        }
-
-        if (!vNom || !vTipo || !vCosto || !vStockAct || !vStockMin || !vUnidad) {
+        if (!vNombre || !vResto) {
+            await errorAlert('Campos Inválidos', 'Por favor revise los campos marcados en rojo.');
             return;
         }
+
+        guardandoSolicitud = true;
+        bloqueandoValidacion = true;
 
         try {
             const respuesta = await $.ajax({
@@ -426,26 +850,38 @@ $(document).ready(function () {
                 data: {
                     id_accion: id,
                     nuevo_estado: estadoModal,
-                    nombre: inputNombre.val().trim(),
+                    nombre: String(inputNombre.val() || '').trim(),
                     id_tipo_materia_prima: selectTipo.val(),
-                    costo_unitario: inputCosto.val().trim(),
-                    stock_actual: parseInt(inputStockActual.val().trim(), 10),
-                    stock_minimo: parseInt(inputStockMinimo.val().trim(), 10),
+                    costo_unitario: String(inputCosto.val() || '').trim(),
+                    stock_actual: parseInt(String(inputStockActual.val() || '').trim(), 10),
+                    stock_minimo: parseInt(String(inputStockMinimo.val() || '').trim(), 10),
                     unidad_de_medida: selectUnidad.val()
                 },
                 dataType: 'json'
             });
 
             if (respuesta.success) {
-                await successAlert('Actualizado', respuesta.message);
-                limpiarFormularioModal(selectorModalForm);
-                bootstrap.Modal.getInstance(document.getElementById(selectorModalId)).hide();
+                limpiarFormularioModal(cfg.form);
+                ocultarModal(selectorModal);
                 recargarTabla();
+                await successAlert('Actualizado', respuesta.message);
             } else {
-                await errorAlert('Error', respuesta.message);
+                const msg = String(respuesta.message || '');
+                if (msg.toLowerCase().includes('nombre') || msg.toLowerCase().includes('registrada')) {
+                    const clave = obtenerClaveCampo(inputNombre);
+                    const valor = String(inputNombre.val() || '').trim();
+                    if (clave && msg.toLowerCase().includes('registrada')) {
+                        estadoDuplicados.set(clave, { valor, duplicado: true, verificado: true });
+                    }
+                    marcarErrorCampo(inputNombre, msg);
+                }
+                await errorAlert('Error', msg);
             }
         } catch (error) {
             await errorAlert('Error', 'No se pudo actualizar el registro.');
+        } finally {
+            bloqueandoValidacion = false;
+            guardandoSolicitud = false;
         }
     }
 
@@ -453,15 +889,9 @@ $(document).ready(function () {
         e.preventDefault();
         await enviarEdicion(
             $('#edit_activo_id').val(),
-            $('#edit_activo_nombre'),
-            $('#edit_activo_id_tipo'),
-            $('#edit_activo_costo'),
-            $('#edit_activo_stock_actual'),
-            $('#edit_activo_stock_minimo'),
-            $('#edit_activo_unidad'),
+            formulariosConfig.editarActivo,
             'Activo',
-            '#formEditarActivo',
-            'modalEditarActivo'
+            '#modalEditarActivo'
         );
     });
 
@@ -469,16 +899,57 @@ $(document).ready(function () {
         e.preventDefault();
         await enviarEdicion(
             $('#edit_inactivo_id').val(),
-            $('#edit_inactivo_nombre'),
-            $('#edit_inactivo_id_tipo'),
-            $('#edit_inactivo_costo'),
-            $('#edit_inactivo_stock_actual'),
-            $('#edit_inactivo_stock_minimo'),
-            $('#edit_inactivo_unidad'),
+            formulariosConfig.editarInactivo,
             $('#edit_inactivo_estado').val(),
-            '#formEditarInactivo',
-            'modalEditarInactivo'
+            '#modalEditarInactivo'
         );
+    });
+
+    // Evitar que Enter dentro de inputs de los modales dispare submit nativo o salga de la vista
+    $(document).on('keydown', '#modalRegistrarMateriaPrima input, #modalEditarActivo input, #modalEditarInactivo input', async function (e) {
+        if (e.key === 'Enter' || e.which === 13) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            if ($(this).closest('#modalRegistrarMateriaPrima').length) {
+                await ejecutarRegistro();
+            } else if ($(this).closest('#modalEditarActivo').length) {
+                await enviarEdicion(
+                    $('#edit_activo_id').val(),
+                    formulariosConfig.editarActivo,
+                    'Activo',
+                    '#modalEditarActivo'
+                );
+            } else if ($(this).closest('#modalEditarInactivo').length) {
+                await enviarEdicion(
+                    $('#edit_inactivo_id').val(),
+                    formulariosConfig.editarInactivo,
+                    $('#edit_inactivo_estado').val(),
+                    '#modalEditarInactivo'
+                );
+            }
+        }
+    });
+
+    $(document).on('submit', '#formMateriaPrima, #formEditarActivo, #formEditarInactivo', async function (e) {
+        e.preventDefault();
+        if ($(this).is('#formMateriaPrima')) {
+            await ejecutarRegistro();
+        } else if ($(this).is('#formEditarActivo')) {
+            await enviarEdicion(
+                $('#edit_activo_id').val(),
+                formulariosConfig.editarActivo,
+                'Activo',
+                '#modalEditarActivo'
+            );
+        } else if ($(this).is('#formEditarInactivo')) {
+            await enviarEdicion(
+                $('#edit_inactivo_id').val(),
+                formulariosConfig.editarInactivo,
+                $('#edit_inactivo_estado').val(),
+                '#modalEditarInactivo'
+            );
+        }
     });
 
     // ==========================================
@@ -492,9 +963,9 @@ $(document).ready(function () {
                 const respuesta = await $.ajax({
                     url: urlModulo,
                     type: 'POST',
-                    data: { 
-                        id_accion: id, 
-                        nuevo_estado: 'Inactivo' 
+                    data: {
+                        id_accion: id,
+                        nuevo_estado: 'Inactivo'
                     },
                     dataType: 'json'
                 });
@@ -511,39 +982,40 @@ $(document).ready(function () {
         });
     });
 
-    const formReporteMateria = document.getElementById('formReporteMateria');
-    const modalReporteMateriaElement = document.getElementById('modalReporteMateria');
-    const modalReporteMateria = modalReporteMateriaElement ? bootstrap.Modal.getOrCreateInstance(modalReporteMateriaElement) : null;
+    $(document).on('submit', '#formReporteMateria', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
 
-    if (formReporteMateria) {
-        formReporteMateria.addEventListener('submit', function (e) {
-            e.preventDefault();
-            e.stopPropagation();
+        const $form = $(this);
+        const estadoReporteSelect = $('#estadoReporteSelect').val();
+        let idsFiltrados = [];
 
-            const parametros = new URLSearchParams(new FormData(formReporteMateria));
-            parametros.set('accion', 'generar_reporte');
+        if (tablaDataTable && estadoReporteSelect === 'Activo') {
+            const datosFiltrados = tablaDataTable.rows({ search: 'applied' }).data().toArray();
+            idsFiltrados = datosFiltrados.map(mp => mp.id_materia_prima);
+        }
 
-            const estadoReporteSelect = $('#estadoReporteSelect').val();
-
-            if (tablaDataTable && estadoReporteSelect === 'Activo') {
-                const datosFiltrados = tablaDataTable.rows({ search: 'applied' }).data().toArray();
-                const ids = datosFiltrados.map(mp => mp.id_materia_prima);
-                parametros.set('ids_filtrados', JSON.stringify(ids));
-            } else {
-                parametros.set('ids_filtrados', JSON.stringify([]));
-            }
-
-            const pestanaReporte = abrirReporteEnPestana(`${urlModulo}&${parametros.toString()}`);
-            if (!pestanaReporte) {
-                errorAlert('Ventana bloqueada', 'Permite las ventanas emergentes para abrir el reporte.');
-                return;
-            }
-
-            if (modalReporteMateria) {
-                modalReporteMateria.hide();
-            }
+        const queryString = $.param({
+            accion: 'generar_reporte',
+            estado_reporte: $form.find('[name="estado_reporte"]').val() || estadoReporteSelect || 'todos',
+            tipo_reporte: $form.find('[name="tipo_reporte"]').val() || $('#tipoReporteSelect').val() || 'todos',
+            operador_costo: $form.find('[name="operador_costo"]').val() || '',
+            valor_costo: $form.find('[name="valor_costo"]').val() || '',
+            operador_stock_actual: $form.find('[name="operador_stock_actual"]').val() || '',
+            valor_stock_actual: $form.find('[name="valor_stock_actual"]').val() || '',
+            operador_stock_minimo: $form.find('[name="operador_stock_minimo"]').val() || '',
+            valor_stock_minimo: $form.find('[name="valor_stock_minimo"]').val() || '',
+            ids_filtrados: JSON.stringify(idsFiltrados)
         });
-    }
+
+        const pestanaReporte = abrirReporteEnPestana(`${urlModulo}&${queryString}`);
+        if (!pestanaReporte) {
+            errorAlert('Ventana bloqueada', 'Permite las ventanas emergentes para abrir el reporte.');
+            return;
+        }
+
+        ocultarModal('#modalReporteMateria');
+    });
 
     // Carga inicial
     inicializarDataTable();

@@ -4,6 +4,8 @@ if (!$) {
     throw new Error("expresiones.js requiere jQuery.");
 }
 
+export const tiposDocumentoCliente = Object.freeze(['natural', 'extranjero', 'juridico', 'jurídico']);
+
 export const patrones = Object.freeze({
         letras: /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]+$/,
         nombre: /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s.'-]{2,100}$/,
@@ -39,12 +41,25 @@ export const patrones = Object.freeze({
         slug: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
         colorHex: /^#?(?:[A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/,
         tarjeta: /^[0-9]{13,19}$/,
-        
-        // nuevas expresiones para  finanzas (adrian chavales)
+
+        // nuevas expresiones para finanzas (adrian chavales)
         titularCuenta: /^[a-zA-ZñÑáéíóúÁÉÍÓÚ0-9\s\.\-]{3,60}$/,
         identificadorCuenta: /^[0-9]{20}$/,
         metodoPago: /^[a-zA-ZñÑáéíóúÁÉÍÓÚ\s]{3,50}$/,
-        referenciaPago: /^[0-9]{6}$/
+        referenciaPago: /^[0-9]{6}$/,
+
+        // Expresiones regulares sincronizadas con ClienteModel.php
+        documentoCliente: /^[VvEeJjGgCc0-9][- ]?[0-9]{7,10}$/,
+        textoCliente: /^[a-zA-ZñÑáéíóúÁÉÍÓÚ\s\.]{3,50}$/,
+        correoCliente: /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/,
+        telefonoCliente: /^(0414|0424|0412|0416|0422|0426|02)[0-9]{7}$/,
+
+        // Expresiones regulares sincronizadas con TipoMateriaPrimaModel.php
+        nombreTipoMaterial: /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\/\-\.\(\)]{3,50}$/,
+        descripcionTipoMaterial: /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\/\-\.\(\)\,\;]{0,250}$/,
+
+        // Expresión regular sincronizada con TipoPedidoModel.php
+        nombreTipoPedido: /^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s]{3,50}$/
 });
 
 export function obtenerPatron(nombre) {
@@ -314,6 +329,7 @@ export const validarNumero = validarCampoConMensaje;
 
 export const expresionesRegulares = Object.freeze({
     patrones,
+    tiposDocumentoCliente,
     obtener: obtenerPatron,
     validar,
     marcarCampo,

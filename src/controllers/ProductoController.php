@@ -11,7 +11,6 @@ require_once __DIR__ . '/../models/ProductoModel.php';
 
 use Idealo\Models\ProductoModel;
 
-
 $action = $_GET['action'] ?? 'listar';
 
 if ($action === 'listar') {
@@ -32,9 +31,10 @@ if ($action === 'listarProductosAjax') {
         ]);
         exit();
     } catch (Throwable $e) {
+        error_log('Error en ProductoController::listarProductosAjax: ' . $e->getMessage());
         echo json_encode([
             'status' => 'error',
-            'message' => $e->getMessage()
+            'message' => 'No se pudo obtener el listado de productos.'
         ]);
         exit();
     }
@@ -44,26 +44,48 @@ if ($action === 'guardar' || $action === 'editar') {
     header('Content-Type: application/json; charset=utf-8');
 
     try {
-        $esEdicion = !empty($_POST['id_producto']);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Método de solicitud no permitido.'
+            ]);
+            exit();
+        }
+
+        $datos = $_POST;
+        $esEdicion = !empty($datos['id_producto']);
+
+        // Aceptar indistintamente 'colores[]' o 'color' desde el formulario
+        if (empty($datos['colores']) && isset($datos['color'])) {
+            $datos['colores'] = $datos['color'];
+        }
 
         $productoModel = new ProductoModel();
-        // El modelo recibe el array completo: id_producto (edición), nombre, tipo,
-        // característica (material/color/prenda), status y tallas[].
-        $resultado = $productoModel->guardar($_POST);
+        $resultado = $productoModel->guardar($datos);
 
-        $mensajePorDefecto = $esEdicion
-            ? 'Producto actualizado con éxito.'
-            : 'Producto registrado con éxito.';
+        if (!empty($resultado['success'])) {
+            $mensaje = $resultado['message'] ?? ($esEdicion
+                ? 'Producto actualizado con éxito.'
+                : 'Producto registrado con éxito.');
+
+            echo json_encode([
+                'status' => 'success',
+                'message' => $mensaje
+            ]);
+            exit();
+        }
 
         echo json_encode([
-            'status'  => !empty($resultado['success']) ? 'success' : 'error',
-            'message' => $resultado['message'] ?? $resultado['error'] ?? $mensajePorDefecto,
+            'status' => 'error',
+            'message' => $resultado['error'] ?? $resultado['message'] ?? 'No se pudo guardar el producto.'
         ]);
         exit();
     } catch (Throwable $e) {
+        error_log('Error en ProductoController::guardar: ' . $e->getMessage());
         echo json_encode([
             'status' => 'error',
-            'message' => $e->getMessage()
+            'message' => 'Ocurrió un error inesperado al procesar el producto.'
         ]);
         exit();
     }
@@ -73,6 +95,15 @@ if ($action === 'cambiarEstado') {
     header('Content-Type: application/json; charset=utf-8');
 
     try {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Método de solicitud no permitido.'
+            ]);
+            exit();
+        }
+
         $idProducto = intval($_POST['id_producto'] ?? 0);
         $estado = trim($_POST['status_producto'] ?? '');
 
@@ -86,13 +117,21 @@ if ($action === 'cambiarEstado') {
         $productoModel = new ProductoModel();
         $resultado = $productoModel->getCambiarEstado($idProducto, $estado);
 
-        $mensaje = $estado === 'activo'
-            ? 'Producto reactivado con éxito.'
-            : 'Producto inactivado con éxito.';
+        if (!empty($resultado['success'])) {
+            $mensajePorDefecto = $estado === 'activo'
+                ? 'Producto reactivado con éxito.'
+                : 'Producto inactivado con éxito.';
+
+            echo json_encode([
+                'status' => 'success',
+                'message' => $resultado['message'] ?? $mensajePorDefecto
+            ]);
+            exit();
+        }
 
         echo json_encode([
-            'status'  => !empty($resultado['success']) ? 'success' : 'error',
-            'message' => $resultado['message'] ?? $resultado['error'] ?? $mensaje,
+            'status' => 'error',
+            'message' => $resultado['error'] ?? $resultado['message'] ?? 'No se pudo cambiar el estado del producto.'
         ]);
         exit();
     } catch (Throwable $e) {
@@ -109,15 +148,14 @@ if ($action === 'verificarNombreProducto') {
 
     try {
         $nombreProducto = trim($_POST['nombre_producto'] ?? '');
-        $idProducto = isset($_POST['id_producto']) && $_POST['id_producto'] !== '' ? intval($_POST['id_producto']) : null;
+        $idProducto = isset($_POST['id_producto']) && $_POST['id_producto'] !== ''
+            ? intval($_POST['id_producto'])
+            : null;
 
         $productoModel = new ProductoModel();
-        if (!method_exists($productoModel, 'existeNombreProducto')) {
-            echo json_encode(['status' => 'success', 'existe' => false]);
-            exit();
-        }
-
-        $existe = $productoModel->existeNombreProducto($nombreProducto, $idProducto);
+        $existe = method_exists($productoModel, 'existeNombreProducto')
+            ? $productoModel->existeNombreProducto($nombreProducto, $idProducto)
+            : false;
 
         echo json_encode([
             'status' => 'success',

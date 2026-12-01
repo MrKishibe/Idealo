@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="assets/libs/css/bootstrap-5.0.2-dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="assets/Img/Iconos/bootstrap-icons.min.css">
     <link rel="stylesheet" href="assets/libs/css/dataTables.bootstrap5.min.css">
+    <link rel="stylesheet" href="assets/libs/css/responsive.bootstrap5.min.css">
     <link rel="stylesheet" href="assets/libs/skeleton-elements/skeleton-elements.css">
     <link rel="stylesheet" href="assets/libs/skeleton-elements/datatable-skeleton.css">
     <link rel="stylesheet" href="assets/libs/css/estilo.css">
@@ -91,9 +92,15 @@
                                 <label class="form-label">Detalle del Material</label>
                                 <input type="text" class="form-control" id="reg_detalle_material" name="detalle_material" placeholder="Ej. Algodón, Cuero" required>
                             </div>
+                            <!-- COLORES MÚLTIPLES -->
                             <div class="col-md-6">
-                                <label class="form-label">Color</label>
-                                <input type="text" class="form-control" id="reg_color" name="color" placeholder="Ej. Negro, Azul, Blanco" required>
+                                <label class="form-label">Colores del Producto</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control input-nuevo-color" id="reg_color_entrada" placeholder="Escriba un color y pulse Enter (Ej. Negro)">
+                                    <button type="button" class="btn btn-outline-secondary btn-agregar-color" data-prefijo="reg">Agregar</button>
+                                </div>
+                                <small class="text-muted">Puede agregar uno o varios colores (Enter o coma).</small>
+                                <div class="d-flex flex-wrap gap-1 mt-2" id="reg_contenedor_colores"></div>
                             </div>
                             <!-- TALLAS MÚLTIPLES -->
                             <div class="col-md-6 mt-md-0 mt-3">
@@ -154,9 +161,15 @@
                                 <label class="form-label">Detalle del Material</label>
                                 <input type="text" class="form-control" id="edit_activo_detalle_material" name="detalle_material" required>
                             </div>
+                            <!-- COLORES MÚLTIPLES EDICIÓN -->
                             <div class="col-md-6">
-                                <label class="form-label">Color</label>
-                                <input type="text" class="form-control" id="edit_activo_color" name="color" required>
+                                <label class="form-label">Colores del Producto</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control input-nuevo-color" id="edit_activo_color_entrada" placeholder="Escriba un color y pulse Enter">
+                                    <button type="button" class="btn btn-outline-secondary btn-agregar-color" data-prefijo="edit">Agregar</button>
+                                </div>
+                                <small class="text-muted">Puede agregar o quitar colores (Enter o coma).</small>
+                                <div class="d-flex flex-wrap gap-1 mt-2" id="edit_contenedor_colores"></div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Estado</label>
@@ -232,6 +245,8 @@
     <script src="assets/libs/css/bootstrap-5.0.2-dist/js/bootstrap.bundle.min.js"></script>
     <script src="assets/libs/jquery.dataTables.min.js"></script>
     <script src="assets/libs/dataTables.bootstrap5.min.js"></script>
+    <script src="assets/libs/dataTables.responsive.min.js"></script>
+    <script src="assets/libs/responsive.bootstrap5.min.js"></script>
     <script src="assets/libs/sweetalert2.all.min.js"></script>
     <script type="importmap">
         {"imports":{"jquery":"./assets/js/helpers/jquery-bridge.js","sweetalert2":"./assets/js/helpers/sweetalert2-bridge.js"}}

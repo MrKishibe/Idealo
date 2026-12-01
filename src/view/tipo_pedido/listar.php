@@ -20,7 +20,7 @@
 
 <body>
 
-    <?php include __DIR__ . '/../sidebar.php'; ?>[cite: 10]
+    <?php include __DIR__ . '/../sidebar.php'; ?>
 
     <main class="main-content">
         <div class="view-container">

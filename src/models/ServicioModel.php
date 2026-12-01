@@ -26,6 +26,21 @@ class ServicioModel extends Database
     }
 
     /**
+     * PASARELA PÚBLICA: Verifica si ya existe un servicio con ese nombre
+     */
+    public static function existeNombreDuplicado(string $nombre, ?int $idExcluir = null): bool
+    {
+        self::$nombre_servicio = trim(strip_tags($nombre));
+        self::$id_servicio = ($idExcluir !== null && $idExcluir > 0) ? $idExcluir : null;
+
+        if (self::$nombre_servicio === '') {
+            return false;
+        }
+
+        return self::verificarDuplicado();
+    }
+
+    /**
      * PASARELA PÚBLICA: Sanitización y validación estricta
      */
     public static function validarDatos($nombre, $status, $id = null)

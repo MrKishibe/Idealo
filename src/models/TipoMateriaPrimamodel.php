@@ -17,7 +17,7 @@ class TipoMateriaPrimaModel extends Database
     // =========================================================================
     // CAPA 1: EXPRESIONES REGULARES STRICTS
     // =========================================================================
-    public static $expNombre = '/^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\/\-\.\(\)]{3,50}$/'; 
+    public static $expNombre = '/^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\/\-\.\(\)]{3,50}$/';
     public static $expDescripcion = '/^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ\s\/\-\.\(\)\,\;]{0,250}$/';
     public static $expStatus = '/^(Activo|Inactivo)$/';
 
@@ -27,6 +27,22 @@ class TipoMateriaPrimaModel extends Database
     public static function consultarMateriales()
     {
         return self::consultarDatosMateriales();
+    }
+
+    /**
+     * PASARELA PÚBLICA: Verifica si ya existe un tipo de material con ese nombre
+     */
+    public static function existeNombreDuplicado(string $nombre, ?int $idExcluir = null): bool
+    {
+        $nombreLimpio = trim(strip_tags($nombre));
+        if ($nombreLimpio === '' || !preg_match(self::$expNombre, $nombreLimpio)) {
+            return false;
+        }
+
+        self::$nombre_de_material = $nombreLimpio;
+        self::$id_tipo_materia_prima = ($idExcluir !== null && $idExcluir > 0) ? $idExcluir : null;
+
+        return self::verificarDuplicado();
     }
 
     /**
@@ -108,7 +124,7 @@ class TipoMateriaPrimaModel extends Database
     private static function consultarDatosMateriales()
     {
         try {
-            $db = self::connect(); 
+            $db = self::connect();
             $consulta = $db->prepare("SELECT id_tipo_materia_prima, nombre_de_material, descripcion, status_tipo_materia FROM tipo_de_materia_prima ORDER BY id_tipo_materia_prima DESC");
             $consulta->execute();
             return $consulta->fetchAll(PDO::FETCH_ASSOC);
@@ -121,10 +137,10 @@ class TipoMateriaPrimaModel extends Database
     {
         $db = self::connect();
         if (self::$id_tipo_materia_prima !== null) {
-            $query = $db->prepare("SELECT COUNT(*) FROM tipo_de_materia_prima WHERE nombre_de_material = ? AND id_tipo_materia_prima != ?");
+            $query = $db->prepare("SELECT COUNT(*) FROM tipo_de_materia_prima WHERE LOWER(nombre_de_material) = LOWER(?) AND id_tipo_materia_prima != ?");
             $query->execute([self::$nombre_de_material, self::$id_tipo_materia_prima]);
         } else {
-            $query = $db->prepare("SELECT COUNT(*) FROM tipo_de_materia_prima WHERE nombre_de_material = ?");
+            $query = $db->prepare("SELECT COUNT(*) FROM tipo_de_materia_prima WHERE LOWER(nombre_de_material) = LOWER(?)");
             $query->execute([self::$nombre_de_material]);
         }
         return $query->fetchColumn() > 0;

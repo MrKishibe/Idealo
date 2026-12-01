@@ -182,6 +182,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
 /*
 |--------------------------------------------------------------------------
+| Verificación de duplicado en tiempo real (AJAX)
+|--------------------------------------------------------------------------
+*/
+if (
+    isset($_GET['ajax']) &&
+    $_GET['ajax'] === 'verificar_duplicado'
+) {
+    $nombre = trim($_GET['nombre'] ?? $_POST['nombre'] ?? '');
+    $idExcluirRaw = $_GET['id_accion'] ?? $_POST['id_accion'] ?? null;
+    $idExcluir = ($idExcluirRaw !== null && $idExcluirRaw !== '')
+        ? filter_var($idExcluirRaw, FILTER_VALIDATE_INT)
+        : null;
+
+    if ($nombre === '' || !preg_match(TipoPedidoModel::$expNombre, $nombre)) {
+        responderJSONTipoPedido([
+            'success' => true,
+            'duplicado' => false,
+            'message' => '',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'completado'
+        ]);
+    }
+
+    try {
+        $duplicado = TipoPedidoModel::existeNombreDuplicado(
+            $nombre,
+            ($idExcluir !== false && $idExcluir > 0) ? $idExcluir : null
+        );
+
+        responderJSONTipoPedido([
+            'success' => true,
+            'duplicado' => $duplicado,
+            'message' => $duplicado ? 'El tipo de pedido ya se encuentra registrado.' : '',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'completado'
+        ]);
+    } catch (\Throwable $error) {
+        responderJSONTipoPedido([
+            'success' => false,
+            'duplicado' => false,
+            'message' => 'No se pudo verificar si el tipo de pedido ya existe.',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'error'
+        ]);
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
 | Carga AJAX
 |--------------------------------------------------------------------------
 */

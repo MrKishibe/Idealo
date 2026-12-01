@@ -123,14 +123,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
     exit;
 }
 
+// AJAX: Verificar duplicado en tiempo real
+if (isset($_GET["ajax"]) && $_GET["ajax"] === "verificar_duplicado") {
+    if (ob_get_length()) ob_clean();
+    header('Content-Type: application/json; charset=utf-8');
+
+    $nombre = trim($_GET['nombre'] ?? $_POST['nombre'] ?? '');
+    $idExcluirRaw = $_GET['id_accion'] ?? $_POST['id_accion'] ?? null;
+    $idExcluir = ($idExcluirRaw !== null && $idExcluirRaw !== '')
+        ? filter_var($idExcluirRaw, FILTER_VALIDATE_INT)
+        : null;
+
+    if ($nombre === '' || !preg_match(TipoMateriaPrimaModel::$expNombre, $nombre)) {
+        echo json_encode([
+            'success' => true,
+            'duplicado' => false,
+            'message' => '',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'completado'
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    try {
+        $duplicado = TipoMateriaPrimaModel::existeNombreDuplicado(
+            $nombre,
+            ($idExcluir !== false && $idExcluir > 0) ? $idExcluir : null
+        );
+
+        echo json_encode([
+            'success' => true,
+            'duplicado' => $duplicado,
+            'message' => $duplicado ? 'El tipo de material ya se encuentra registrado en el sistema.' : '',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'completado'
+        ], JSON_UNESCAPED_UNICODE);
+    } catch (\Throwable $error) {
+        echo json_encode([
+            'success' => false,
+            'duplicado' => false,
+            'message' => 'No se pudo verificar si el tipo de material ya existe.',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'error'
+        ], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
 
 // AJAX: Listar materiales para DataTables
 if (isset($_GET["ajax"]) && $_GET["ajax"] === "listar") {
     if (ob_get_length()) ob_clean();
     header('Content-Type: application/json; charset=utf-8');
-    
+
     $materiales = TipoMateriaPrimaModel::consultarMateriales();
-    
+
     if (is_array($materiales) && isset($materiales['error'])) {
         echo json_encode([
             'success' => false,

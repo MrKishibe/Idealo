@@ -9,13 +9,12 @@ $model = new ClienteModel();
 
 // Manejo de peticiones POST (Guardar, Editar, Verificar Duplicado)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
-    
+
     // CASO A: Guardar nuevo cliente
     if (isset($_POST["accion"]) && $_POST["accion"] === "guardar") {
         if (ob_get_length()) ob_clean();
         header('Content-Type: application/json; charset=utf-8');
         try {
-            // Validar duplicado por tipo + documento antes de guardar
             $numDoc = trim($_POST["numero_de_documento"] ?? '');
             $tipoDoc = trim($_POST["tipo_de_documento"] ?? '');
             $correo = trim($_POST["correo"] ?? '');
@@ -30,14 +29,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
             $model->guardar($_POST);
             echo json_encode([
-                'success' => true, 
+                'success' => true,
                 'message' => 'Cliente registrado con éxito.',
                 'evento' => 'guardar',
                 'estado' => 'completado'
             ], JSON_UNESCAPED_UNICODE);
         } catch (\Exception $e) {
             echo json_encode([
-                'success' => false, 
+                'success' => false,
                 'message' => $e->getMessage(),
                 'evento' => 'guardar',
                 'estado' => 'error',
@@ -46,7 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
         }
         exit;
     }
-    
+
     // CASO B: Editar cliente
     if (isset($_POST["accion"]) && $_POST["accion"] === "editar") {
         if (ob_get_length()) ob_clean();
@@ -67,14 +66,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
             $model->editar($_POST);
             echo json_encode([
-                'success' => true, 
+                'success' => true,
                 'message' => 'Cliente actualizado con éxito.',
                 'evento' => 'editar',
                 'estado' => 'completado'
             ], JSON_UNESCAPED_UNICODE);
         } catch (\Exception $e) {
             echo json_encode([
-                'success' => false, 
+                'success' => false,
                 'message' => $e->getMessage(),
                 'evento' => 'editar',
                 'estado' => 'error',
@@ -84,47 +83,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
         exit;
     }
 
-    // CASO C: Verificar documento y correo mediante AJAX en tiempo real
-    if (isset($_POST["numero_de_documento"]) || isset($_POST["correo"])) {
+    // CASO C: Verificar documento y/o correo mediante AJAX en tiempo real
+    if (
+        (isset($_POST["accion"]) && $_POST["accion"] === "verificar_duplicado")
+        || isset($_POST["numero_de_documento"])
+        || isset($_POST["correo"])
+    ) {
         if (ob_get_length()) ob_clean();
         header('Content-Type: application/json; charset=utf-8');
-        
+
         $numDoc = trim($_POST["numero_de_documento"] ?? '');
-        $tipoDoc = trim($_POST["tipo_de_documento"] ?? '');
+        $tipoDoc = trim($_POST["tipo_de_documento"] ?? 'natural');
         $correo = trim($_POST["correo"] ?? '');
         $idClienteExcluir = isset($_POST["id_cliente"]) ? (int)$_POST["id_cliente"] : 0;
-        
+
         $duplicadoDoc = false;
         $duplicadoCorreo = false;
-        $mensaje = '';
+        $mensajeDoc = '';
+        $mensajeCorreo = '';
+        $mensaje = 'Datos válidos.';
+        $campo = null;
 
         if ($numDoc !== '' && $tipoDoc !== '') {
-            $duplicadoDoc = method_exists($model, 'existeDocumentoPorTipo') 
-                ? $model->existeDocumentoPorTipo($numDoc, $tipoDoc, $idClienteExcluir) 
+            $duplicadoDoc = method_exists($model, 'existeDocumentoPorTipo')
+                ? (bool)$model->existeDocumentoPorTipo($numDoc, $tipoDoc, $idClienteExcluir)
                 : false;
+
             if ($duplicadoDoc) {
-                $mensaje = 'El número de documento ya está registrado bajo este mismo tipo.';
+                $mensajeDoc = "Ya existe un cliente registrado con el número '{$numDoc}' para este tipo de documento.";
+                $mensaje = $mensajeDoc;
+                $campo = 'documento';
             }
         }
 
-        if (!$duplicadoDoc && $correo !== '') {
-            $duplicadoCorreo = method_exists($model, 'existeCorreo') 
-                ? $model->existeCorreo($correo, $idClienteExcluir) 
+        if ($correo !== '') {
+            $duplicadoCorreo = method_exists($model, 'existeCorreo')
+                ? (bool)$model->existeCorreo($correo, $idClienteExcluir)
                 : false;
+
             if ($duplicadoCorreo) {
-                $mensaje = 'El correo electrónico ya está registrado.';
+                $mensajeCorreo = "El correo electrónico '{$correo}' ya pertenece a otro cliente.";
+                if (!$duplicadoDoc) {
+                    $mensaje = $mensajeCorreo;
+                    $campo = 'correo';
+                }
             }
         }
-        
+
         echo json_encode([
             'duplicado' => ($duplicadoDoc || $duplicadoCorreo),
+            'documento_duplicado' => $duplicadoDoc,
+            'correo_duplicado' => $duplicadoCorreo,
             'duplicado_documento' => $duplicadoDoc,
             'duplicado_correo' => $duplicadoCorreo,
-            'mensaje' => $mensaje ?: 'Datos válidos.'
+            'campo' => $campo,
+            'mensaje_documento' => $mensajeDoc,
+            'mensaje_correo' => $mensajeCorreo,
+            'mensaje' => $mensaje
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    
+
     exit;
 }
 
@@ -136,14 +155,14 @@ if (isset($_GET["id"]) && isset($_GET["accion"]) && $_GET["accion"] === "elimina
         $id = (int)$_GET["id"];
         $model->cambiarEstado($id, 'inactivo');
         echo json_encode([
-            'success' => true, 
+            'success' => true,
             'message' => 'Cliente inhabilitado correctamente.',
             'evento' => 'eliminar',
             'estado' => 'completado'
         ], JSON_UNESCAPED_UNICODE);
     } catch (\Exception $e) {
         echo json_encode([
-            'success' => false, 
+            'success' => false,
             'message' => $e->getMessage(),
             'evento' => 'eliminar',
             'estado' => 'error'
@@ -156,7 +175,7 @@ if (isset($_GET["id"]) && isset($_GET["accion"]) && $_GET["accion"] === "elimina
 if (isset($_GET["ajax"]) && $_GET["ajax"] === "listar") {
     if (ob_get_length()) ob_clean();
     header('Content-Type: application/json; charset=utf-8');
-    
+
     $activos = $model->listarPorEstado('activo');
     $inactivos = $model->listarPorEstado('inactivo');
 

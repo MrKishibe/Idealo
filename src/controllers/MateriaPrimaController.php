@@ -25,7 +25,6 @@ if (!function_exists('responderJSONMateriaPrima')) {
     }
 }
 
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
 
     if (
@@ -49,7 +48,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
             ]);
         }
 
-    
         if (isset($_POST['nombre'])) {
             $nombre = trim($_POST['nombre']);
             $idTipoMateria = filter_var(
@@ -103,7 +101,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                 'estado' => 'error'
             ]);
         }
-
 
         $respuesta =
             MateriaPrimaModel::getCambiarEstado(
@@ -187,6 +184,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST)) {
                 'Error interno al guardar la materia prima.'
             ),
             'evento' => 'guardar',
+            'estado' => 'error'
+        ]);
+    }
+}
+
+if (
+    isset($_GET['ajax']) &&
+    $_GET['ajax'] === 'verificar_duplicado'
+) {
+    $nombre = trim($_GET['nombre'] ?? $_POST['nombre'] ?? '');
+    $idExcluirRaw = $_GET['id_accion'] ?? $_POST['id_accion'] ?? null;
+    $idExcluir = ($idExcluirRaw !== null && $idExcluirRaw !== '')
+        ? filter_var($idExcluirRaw, FILTER_VALIDATE_INT)
+        : null;
+
+    if ($nombre === '' || !preg_match(MateriaPrimaModel::$expNombre, $nombre)) {
+        responderJSONMateriaPrima([
+            'success' => true,
+            'duplicado' => false,
+            'message' => '',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'completado'
+        ]);
+    }
+
+    try {
+        $duplicado = MateriaPrimaModel::existeNombreDuplicado(
+            $nombre,
+            ($idExcluir !== false && $idExcluir > 0) ? $idExcluir : null
+        );
+
+        responderJSONMateriaPrima([
+            'success' => true,
+            'duplicado' => $duplicado,
+            'message' => $duplicado ? 'La materia prima ya se encuentra registrada.' : '',
+            'evento' => 'verificar_duplicado',
+            'estado' => 'completado'
+        ]);
+    } catch (\Throwable $error) {
+        responderJSONMateriaPrima([
+            'success' => false,
+            'duplicado' => false,
+            'message' => 'No se pudo verificar si la materia prima ya existe.',
+            'evento' => 'verificar_duplicado',
             'estado' => 'error'
         ]);
     }
@@ -282,7 +323,6 @@ if (isset($_GET["accion"]) && $_GET["accion"] === "generar_reporte") {
 
     require_once __DIR__ . '/../../vendor/autoload.php';
 
-    // Capturar parámetros enviados por la URL (GET) desde el formulario adaptado
     $tipoFiltroEstado = $_GET['estado_reporte'] ?? 'todos';
     $tipoFiltroMaterial = $_GET['tipo_reporte'] ?? 'todos';
 
@@ -302,7 +342,6 @@ if (isset($_GET["accion"]) && $_GET["accion"] === "generar_reporte") {
         $materiasPrimas = [];
     }
 
-    // Función auxiliar para evaluar mayor, igual o menor de forma estricta
     $evaluarCondicion = function ($valorCampo, $operador, $valorComparar) {
         if ($operador === '' || $valorComparar === null) {
             return true;
@@ -314,7 +353,6 @@ if (isset($_GET["accion"]) && $_GET["accion"] === "generar_reporte") {
         return true;
     };
 
-    // Filtrar los datos según los parámetros seleccionados
     $datosFiltrados = array_filter($materiasPrimas, function ($mp) use (
         $tipoFiltroEstado,
         $tipoFiltroMaterial,
@@ -327,22 +365,18 @@ if (isset($_GET["accion"]) && $_GET["accion"] === "generar_reporte") {
         $idsFiltrados,
         $evaluarCondicion
     ) {
-        // 1. Estado
         if ($tipoFiltroEstado !== 'todos' && $mp['status_materia_prima'] !== $tipoFiltroEstado) {
             return false;
         }
 
-        // 2. Tipo de Material
         if ($tipoFiltroMaterial !== 'todos' && (string)$mp['id_tipo_materia_prima'] !== (string)$tipoFiltroMaterial) {
             return false;
         }
 
-        // 3. Condiciones numéricas
         if (!$evaluarCondicion($mp['costo_unitario'], $operadorCosto, $valorCosto)) return false;
         if (!$evaluarCondicion($mp['stock_actual'], $operadorStockActual, $valorStockActual)) return false;
         if (!$evaluarCondicion($mp['stock_minimo'], $operadorStockMinimo, $valorStockMinimo)) return false;
 
-        // 4. IDs visibles en la tabla principal
         if (!empty($idsFiltrados) && !in_array($mp['id_materia_prima'], $idsFiltrados)) {
             return false;
         }
@@ -350,7 +384,6 @@ if (isset($_GET["accion"]) && $_GET["accion"] === "generar_reporte") {
         return true;
     });
 
-    // Calcular métricas para tarjetas de resumen
     $totalRegistros = count($datosFiltrados);
     $totalActivos = 0;
     $totalInactivos = 0;
@@ -384,7 +417,6 @@ if (isset($_GET["accion"]) && $_GET["accion"] === "generar_reporte") {
         ['width' => 18, 'label' => 'Estado', 'align' => 'C'],
     ]);
 
-    // Filas de datos con efecto Cebra
     if (empty($datosFiltrados)) {
         $pdf->SetTextColor(100, 116, 139);
         $pdf->Cell(180, 10, 'No se encontraron materias primas con los parámetros seleccionados.', 1, 1, 'C');

@@ -536,7 +536,7 @@ class UsuarioModel extends Database
     {
         try {
             $sql = "SELECT u.id_usuario, u.nombre_usuario, u.correo, u.contrasena, u.status_usuario,
-                           u.intentos_fallidos, u.id_rol, r.tipo_de_usuario, r.status_roles
+                           u.id_rol, r.tipo_de_usuario
                     FROM usuario u
                     LEFT JOIN roles r ON u.id_rol = r.id_rol
                     WHERE u.nombre_usuario = :credencial1 OR u.correo = :credencial2
@@ -547,7 +547,7 @@ class UsuarioModel extends Database
             return $resultado ?: null;
         } catch (PDOException $error) {
             error_log('Error al obtener el usuario por credencial: ' . $error->getMessage());
-            return null;
+            throw $error;
         }
     }
 

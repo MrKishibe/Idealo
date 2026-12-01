@@ -141,7 +141,15 @@
                             <select name="id_producto_caracteristica" id="idProductoCaracteristica" class="form-select" disabled>
                                 <option value="">Seleccione primero un color</option>
                             </select>
-                            <small class="text-muted">Características activas.</small>
+                            <div id="gatilloModalVariantes" class="mt-1">
+                                <button type="button" id="btnAbrirModalVariantes" class="btn btn-outline-primary btn-sm w-100 d-flex justify-content-between align-items-center" disabled>
+                                    <span id="resumenVariantesTexto">Seleccione primero un color</span>
+                                    <i class="bi bi-window-plus ms-2"></i>
+                                </button>
+                                <div id="resumenVariantesChips" class="d-flex flex-wrap gap-1 mt-2"></div>
+                                <div id="inputsOcultosVariantes" class="d-none"></div>
+                            </div>
+                            <small class="text-muted d-block mt-1">Características activas.</small>
                         </div>
 
                         <div class="col-md-6">
@@ -165,6 +173,11 @@
                         <div class="col-md-3">
                             <label for="costoMateriales" class="form-label">Materiales</label>
                             <input type="number" name="costo_materiales" id="costoMateriales" class="form-control" min="0" step="0.01" value="0">
+                            <div id="selectorMaterialesPedido" class="mt-2 position-relative">
+                                <input type="text" id="buscarMateriaPrima" class="form-control form-control-sm" placeholder="Buscar materia prima activa..." autocomplete="off">
+                                <div id="listaMateriasPrimas" class="list-group position-absolute w-100 shadow-sm bg-white border" style="max-height: 190px; overflow-y: auto; z-index: 1055; display: none;"></div>
+                                <div id="chipsMaterialesSeleccionados" class="d-flex flex-wrap gap-1 mt-2"></div>
+                            </div>
                         </div>
 
                         <div class="col-md-3">
@@ -202,6 +215,52 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL TALLAS Y CANTIDADES (VARIANTES) -->
+<div class="modal fade modal-idealo" id="modalVariantesPedido" tabindex="-1" aria-labelledby="tituloModalVariantes" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tituloModalVariantes">
+                    <i class="bi bi-rulers me-2"></i>Seleccionar Tallas y Cantidades
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3 position-relative">
+                    <label for="buscarTallaMultiple" class="form-label small fw-semibold mb-1">Buscar variante disponible</label>
+                    <input type="text" id="buscarTallaMultiple" class="form-control form-control-sm" placeholder="Buscar por talla, color, prenda o material..." autocomplete="off">
+                    <div id="listaTallasMultiple" class="list-group position-absolute w-100 shadow-sm bg-white border mt-1" style="max-height: 220px; overflow-y: auto; z-index: 1070; display: none;"></div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small fw-semibold">Variantes seleccionadas</span>
+                    <span class="badge bg-secondary" id="badgeTotalUnidadesVariantes">0 uds.</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0" id="tablaVariantesModal">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Color</th>
+                                <th>Talla</th>
+                                <th>Detalle</th>
+                                <th style="width: 110px;">Cantidad</th>
+                                <th class="text-center" style="width: 52px;">Quitar</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cuerpoTablaVariantesModal"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                <button type="button" class="btn btn-primary btn-sm" id="btnConfirmarVariantesModal">
+                    <i class="bi bi-check2-circle me-1"></i>Listo
+                </button>
+            </div>
         </div>
     </div>
 </div>

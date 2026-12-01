@@ -40,6 +40,24 @@ class TipoPedidoModel extends Database
 
     /*
     |--------------------------------------------------------------------------
+    | Verificar duplicado en tiempo real (pasarela pública)
+    |--------------------------------------------------------------------------
+    */
+    public static function existeNombreDuplicado(string $nombre, ?int $idExcluir = null): bool
+    {
+        $nombreLimpio = trim(strip_tags($nombre));
+        if ($nombreLimpio === '' || !preg_match(self::$expNombre, $nombreLimpio)) {
+            return false;
+        }
+
+        self::$nombre_tipo_pedido = $nombreLimpio;
+        self::$id_tipo_pedido = ($idExcluir !== null && $idExcluir > 0) ? $idExcluir : null;
+
+        return self::verificarDuplicado();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | Validar datos
     |--------------------------------------------------------------------------
     */
@@ -186,7 +204,7 @@ class TipoPedidoModel extends Database
             $sql = "
                 SELECT COUNT(*)
                 FROM tipo_de_pedido
-                WHERE nombre_tipo_pedido = :nombre
+                WHERE LOWER(nombre_tipo_pedido) = LOWER(:nombre)
                 AND id_tipo_pedido != :id
             ";
 
@@ -208,7 +226,7 @@ class TipoPedidoModel extends Database
             $sql = "
                 SELECT COUNT(*)
                 FROM tipo_de_pedido
-                WHERE nombre_tipo_pedido = :nombre
+                WHERE LOWER(nombre_tipo_pedido) = LOWER(:nombre)
             ";
 
             $consulta = $db->prepare($sql);

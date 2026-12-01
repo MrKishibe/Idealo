@@ -34,6 +34,41 @@ if ($action === 'listarServiciosAjax' || (isset($_GET['ajax']) && $_GET['ajax'] 
     exit;
 }
 
+// ACCIÓN: Verificar existencia duplicada en tiempo real
+if ($action === 'verificarNombreAjax') {
+    if (ob_get_length()) ob_clean();
+    header('Content-Type: application/json; charset=utf-8');
+
+    $nombre = trim($_GET['nombre_servicio'] ?? $_POST['nombre_servicio'] ?? '');
+    $idExcluir = isset($_GET['id_servicio'])
+        ? intval($_GET['id_servicio'])
+        : (isset($_POST['id_servicio']) ? intval($_POST['id_servicio']) : 0);
+
+    if ($nombre === '' || !preg_match(ServicioModel::$expNombre, $nombre)) {
+        echo json_encode([
+            'success' => true,
+            'duplicado' => false
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    try {
+        $duplicado = ServicioModel::existeNombreDuplicado($nombre, $idExcluir > 0 ? $idExcluir : null);
+        echo json_encode([
+            'success' => true,
+            'duplicado' => $duplicado,
+            'message' => $duplicado ? 'Ya existe un servicio registrado con ese nombre.' : ''
+        ], JSON_UNESCAPED_UNICODE);
+    } catch (\Throwable $e) {
+        echo json_encode([
+            'success' => false,
+            'duplicado' => false,
+            'message' => 'No se pudo verificar si el nombre ya existe.'
+        ], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
 // ACCIÓN: Registrar un nuevo servicio
 if ($action === 'guardar' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (ob_get_length()) ob_clean();
